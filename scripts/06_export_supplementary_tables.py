@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""
+Stage 3 Step 6: Export cleanly formatted multi-sheet Supplementary Tables (.xlsx)
+using pure Python stdlib OOXML generation, plus UTF-8 CSV backups.
+"""
+
+import csv
+import os
+import zipfile
+from xml.sax.saxutils import escape
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROC_DIR = os.path.join(BASE_DIR, "data", "processed")
+SUPP_DIR = os.path.join(BASE_DIR, "supplementary_tables")
+CSV_DIR  = os.path.join(SUPP_DIR, "csv")
+
+os.makedirs(SUPP_DIR, exist_ok=True)
+os.makedirs(CSV_DIR, exist_ok=True)
+
+
+def col_name(idx_1based: int) -> str:
+    res = ""
+    n = idx_1based
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        res = chr(65 + rem) + res
+    return res
+
+
+def is_number(val: str) -> bool:
+    if val is None or val == "" or val in {"NA", "NaN", "Inf", "-Inf", "nan", "inf", "-inf"}:
+        return False
+    try:
+        float(val)
+        return True
+    except ValueError:
+        return False
+
+
+def build_styles_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="3">
+    <font><sz val="10"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Times New Roman"/></font>
+    <font><sz val="10"/><color rgb="FF1A1A1A"/><name val="Times New Roman"/></font>
+  </fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF235789"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF6F8FA"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FFD9E1E8"/></left>
+      <right style="thin"><color rgb="FFD9E1E8"/></right>
+      <top style="thin"><color rgb="FFD9E1E8"/></top>
+      <bottom style="thin"><color rgb="FFD9E1E8"/></bottom>
+    </border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="4">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center" wrapText="1"/>
+    </xf>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
+  </cellXfs>
+</styleSheet>
+"""
+
+
+def build_sheet_xml(rows: list[list[str]]) -> str:
+    if not rows:
+        rows = [["No records"]]
+    ncols = max(len(r) for r in rows)
+    col_widths = [10.0] * ncols
+    for r_idx, row in enumerate(rows[:500]):
+        for c_idx, val in enumerate(row):
+            s = str(val)
+            w = min(max(len(s) + 3, 10), 46)
+            if w > col_widths[c_idx]:
+                col_widths[c_idx] = float(w)
+
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+        '<sheetViews><sheetView workbookViewId="0">',
+        '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>',
+        '</sheetView></sheetViews>',
+        '<sheetFormatPr defaultRowHeight="18"/>',
+        '<cols>',
+    ]
+    for idx, w in enumerate(col_widths, start=1):
+        parts.append(f'<col min="{idx}" max="{idx}" width="{w:.1f}" customWidth="1"/>')
+    parts.append("</cols><sheetData>")
+
+    for r_idx, row in enumerate(rows, start=1):
+        ht = ' ht="24" customHeight="1"' if r_idx == 1 else ""
+        parts.append(f'<row r="{r_idx}"{ht}>')
+        for c_idx, raw_val in enumerate(row, start=1):
+            ref = f"{col_name(c_idx)}{r_idx}"
+            val = "" if raw_val is None else str(raw_val)
+            if r_idx == 1:
+                style_id = 1
+                parts.append(f'<c r="{ref}" t="inlineStr" s="{style_id}"><is><t>{escape(val)}</t></is></c>')
+            else:
+                style_id = 3 if (r_idx % 2 == 1) else 2
+                if is_number(val):
+                    parts.append(f'<c r="{ref}" s="{style_id}"><v>{escape(val)}</v></c>')
+                else:
+                    parts.append(f'<c r="{ref}" t="inlineStr" s="{style_id}"><is><t>{escape(val)}</t></is></c>')
+        parts.append("</row>")
+    parts.append("</sheetData></worksheet>")
+    return "".join(parts)
+
+
+def write_xlsx(xlsx_path: str, sheets: list[tuple[str, list[list[str]]]], csv_prefix: str) -> None:
+    clean_sheets = []
+    for name, rows in sheets:
+        safe_name = name[:31]
+        clean_sheets.append((safe_name, rows))
+        csv_path = os.path.join(CSV_DIR, f"{csv_prefix}_{safe_name}.csv")
+        with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerows(rows)
+
+    content_types = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+        '<Default Extension="xml" ContentType="application/xml"/>',
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>',
+    ]
+    for i in range(1, len(clean_sheets) + 1):
+        content_types.append(
+            f'<Override PartName="/xl/worksheets/sheet{i}.xml" '
+            'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        )
+    content_types.append("</Types>")
+
+    rels_root = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+
+    wb_parts = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">',
+        "<sheets>",
+    ]
+    wb_rels = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+    ]
+    for i, (sname, _) in enumerate(clean_sheets, start=1):
+        wb_parts.append(f'<sheet name="{escape(sname)}" sheetId="{i}" r:id="rId{i}"/>')
+        wb_rels.append(
+            f'<Relationship Id="rId{i}" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+            f'Target="worksheets/sheet{i}.xml"/>'
+        )
+    wb_rels.append(
+        f'<Relationship Id="rId{len(clean_sheets) + 1}" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
+        'Target="styles.xml"/>'
+    )
+    wb_parts.append("</sheets></workbook>")
+    wb_rels.append("</Relationships>")
+
+    with zipfile.ZipFile(xlsx_path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "".join(content_types))
+        z.writestr("_rels/.rels", rels_root)
+        z.writestr("xl/workbook.xml", "".join(wb_parts))
+        z.writestr("xl/_rels/workbook.xml.rels", "".join(wb_rels))
+        z.writestr("xl/styles.xml", build_styles_xml())
+        for i, (_, rows) in enumerate(clean_sheets, start=1):
+            z.writestr(f"xl/worksheets/sheet{i}.xml", build_sheet_xml(rows))
+    print(f"[ OK ] Exported {os.path.basename(xlsx_path)} ({len(clean_sheets)} sheets)")
+
+
+def read_tsv_filtered(fname: str, filter_fn=None) -> list[list[str]]:
+    path = os.path.join(PROC_DIR, fname)
+    with open(path, "r", encoding="utf-8") as f:
+        r = csv.reader(f, delimiter="\t")
+        rows = list(r)
+    if not rows:
+        return rows
+    hdr = rows[0]
+    if filter_fn is None:
+        return rows
+    out = [hdr]
+    for row in rows[1:]:
+        rec = dict(zip(hdr, row))
+        if filter_fn(rec):
+            out.append(row)
+    return out
+
+
+def main() -> None:
+    targets_upper = {"KLF2", "KLF4", "VEGFA", "KDR", "NOS3", "CD34", "PECAM1", "DLL4", "NOTCH1", "ANGPT2", "ESM1", "CXCR4", "PGF", "UNC5B", "SOX17", "APLN"}
+
+    # Table S1: Public Datasets Overview
+    s1_rows = [
+        ["Dataset_ID", "Database", "Species", "Tissue_or_Cell_Type", "Assay_Type", "Groups_and_Sample_Size", "Reference_Genome", "Biological_Role_in_Study", "Source_URL"],
+        ["GSE289574", "NCBI GEO", "Homo sapiens", "Gastrocnemius skeletal muscle", "Total RNA-seq", "Control (n=10), IC (n=10), IC-post revascularization (n=10), CLI (n=10)", "GRCh38 / Ensembl", "Clinical PAD progression & CLI microvascular collapse; KLF2/KLF4 elevation and VEGFA/KDR suppression", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE289574"],
+        ["GSE324978", "NCBI GEO", "Rattus norvegicus", "Gastrocnemius & soleus skeletal muscle", "Poly(A) RNA-seq", "Sham Gastro (n=5), PAD Gastro (n=5), Sham Soleus (n=5), PAD Soleus (n=5)", "Rat Ref / Ensembl", "Cross-species rat hindlimb ischemia validation of Klf2/Klf4 upregulation", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE324978"],
+        ["GSE287118", "NCBI GEO", "Homo sapiens", "Calf skeletal muscle", "Bulk RNA-seq (TPM)", "Control (n=24), PAD (n=32), PAD+CKD (n=14), CKD (n=16); total n=86", "GRCh38 / Ensembl", "Independent large-cohort validation of KLF2-KLF4 co-expression correlation", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE287118"],
+        ["GSE266589", "NCBI GEO", "Homo sapiens", "Human umbilical vein endothelial cells (HUVECs)", "Bulk RNA-seq", "Ad-GFP Control (n=3), Ad-SRSF1 Pro-angiogenic (n=3)", "GRCh38 / HGNC", "Pro-angiogenic endothelial activation repressing KLF2/KLF4 and elevating KDR/ANGPT2", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE266589"],
+        ["GSE152897", "NCBI GEO", "Homo sapiens", "Human pulmonary artery endothelial cells (PAECs)", "Bulk RNA-seq under LSS", "LSS + siControl (n=3), LSS + siKLF2/4 double knockdown (n=3)", "GRCh37 / Ensembl", "Direct loss-of-function proof that KLF2/4 silencing derepresses KDR and sprouting angiogenesis genes", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE152897"],
+        ["GSE152889", "NCBI GEO", "Homo sapiens", "Human PAECs (siKLF2/4 vs siControl)", "ATAC-seq", "Union accessible chromatin peaks across siControl & siKLF2/4 (n=6)", "GRCh37 / hg19", "Promoter chromatin accessibility at KDR, VEGFA, NOS3, and CD34 loci", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE152889"],
+        ["GSE199832", "NCBI GEO", "Homo sapiens", "Human PAECs (siKLF2/4 vs siControl)", "H3K27ac HiChIP", "siControl (n=2), siKLF2/4 (n=2) differential enhancer-promoter loops", "GRCh37 / hg19", "3D enhancer-promoter chromatin looping remodeling at KDR, VEGFA, CD34, DLL4, NOTCH1", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE199832"],
+        ["GSE195926", "NCBI GEO", "Mus musculus", "Primary heart and lung endothelial cells", "KLF2-FLAG & KLF4-FLAG ChIP-seq", "Heart & Lung K2-FLAG and K4-FLAG ChIP-seq narrowPeaks", "GRCm38 / mm10", "Direct in vivo endothelial chromatin occupancy of KLF2 and KLF4 near Vegfa, Cd34, Dll4, Notch1", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE195926"],
+        ["MA1515.2 / MA0039.5", "JASPAR 2024 CORE & Ensembl REST", "Homo sapiens & Rattus norvegicus", "Target gene promoters (-2000 to +200 bp)", "TFBS PWM Scanning", "KLF2 (MA1515.2) & KLF4 (MA0039.5) on VEGFA/Vegfa, KDR/Kdr, NOS3/Nos3, CD34/Cd34", "hg38 & mRatBN7.2 (rn7)", "Conserved sequence-specific KLF2/KLF4 promoter binding motifs across human and rat", "https://jaspar.elixir.no/matrix/MA1515.2/"],
+    ]
+    write_xlsx(os.path.join(SUPP_DIR, "Table_S1_Public_Datasets_Overview.xlsx"), [("Datasets_Summary", s1_rows)], "Table_S1")
+
+    # Table S2: Ischemic Tissue DEGs & Enrichment
+    s2_sheets = [
+        ("GSE289574_4Group_Stats", read_tsv_filtered("GSE289574_target_group_stats.tsv")),
+        ("GSE289574_CLI_vs_Ctrl_DEGs", read_tsv_filtered(
+            "GSE289574_CLI_vs_Control_limma.tsv",
+            lambda r: (is_number(r.get("P.Value")) and float(r["P.Value"]) < 0.05) or r.get("symbol", "").upper() in targets_upper
+        )),
+        ("GSE289574_GSEA_GOBP", read_tsv_filtered(
+            "GSE289574_CLI_GSEA_GOBP.tsv",
+            lambda r: is_number(r.get("padj")) and float(r["padj"]) < 0.05
+        )),
+        ("GSE289574_ORA_Enrichment", read_tsv_filtered(
+            "GSE289574_CLI_ORA_enrichment.tsv",
+            lambda r: is_number(r.get("p.adjust")) and float(r["p.adjust"]) < 0.05
+        )),
+        ("GSE324978_Rat_PAD_Stats", read_tsv_filtered("GSE324978_rat_limb_ischemia_stats.tsv")),
+        ("Core_Gene_Correlations", read_tsv_filtered("core_gene_correlations_tissue.tsv")),
+    ]
+    write_xlsx(os.path.join(SUPP_DIR, "Table_S2_Ischemic_Tissue_DEGs_Enrichment.xlsx"), s2_sheets, "Table_S2")
+
+    # Table S3: EC KLF2/KLF4 DEGs & Enrichment
+    s3_sheets = [
+        ("GSE266589_DESeq2_DEGs", read_tsv_filtered(
+            "GSE266589_DESeq2_results.tsv",
+            lambda r: (is_number(r.get("pvalue")) and float(r["pvalue"]) < 0.05) or r.get("symbol", "").upper() in targets_upper
+        )),
+        ("GSE152897_siKLF_DESeq2_DEGs", read_tsv_filtered(
+            "GSE152897_DESeq2_results.tsv",
+            lambda r: (is_number(r.get("pvalue")) and float(r["pvalue"]) < 0.05) or r.get("symbol", "").upper() in targets_upper
+        )),
+        ("GSE152897_UP_ORA_GOBP", read_tsv_filtered(
+            "GSE152897_siKLF_ORA_UP_GOBP.tsv",
+            lambda r: is_number(r.get("p.adjust")) and float(r["p.adjust"]) < 0.05
+        )),
+        ("GSE152897_GSEA_GOBP", read_tsv_filtered(
+            "GSE152897_siKLF_GSEA_GOBP.tsv",
+            lambda r: is_number(r.get("padj")) and float(r["padj"]) < 0.05
+        )),
+    ]
+    write_xlsx(os.path.join(SUPP_DIR, "Table_S3_EC_KLF2_KLF4_DEGs_GSEA.xlsx"), s3_sheets, "Table_S3")
+
+    # Table S4: Chromatin & JASPAR Motifs
+    s4_sheets = [
+        ("JASPAR_Promoters_Hg38_Rn7", read_tsv_filtered("JASPAR_promoter_binding_sites.tsv")),
+        ("GSE152889_ATAC_Peaks_hg19", read_tsv_filtered("chromatin_ATAC_peaks_hg19.tsv")),
+        ("GSE199832_HiChIP_Loops_hg19", read_tsv_filtered("chromatin_HiChIP_loops_hg19.tsv")),
+        ("GSE195926_ChIP_Peaks_mm10", read_tsv_filtered("chromatin_ChIP_peaks_mm10.tsv")),
+    ]
+    write_xlsx(os.path.join(SUPP_DIR, "Table_S4_Chromatin_And_JASPAR_Motifs.xlsx"), s4_sheets, "Table_S4")
+    print("\n=== Step 06 completed successfully! ===")
+
+
+if __name__ == "__main__":
+    main()
