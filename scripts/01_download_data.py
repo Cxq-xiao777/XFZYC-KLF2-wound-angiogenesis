@@ -163,11 +163,9 @@ def fetch_promoters(out_fasta: str, out_meta: str) -> None:
         return
     targets = [
         ("homo_sapiens", "GRCh38/hg38", "VEGFA"),
-        ("homo_sapiens", "GRCh38/hg38", "KDR"),
         ("homo_sapiens", "GRCh38/hg38", "NOS3"),
         ("homo_sapiens", "GRCh38/hg38", "CD34"),
         ("rattus_norvegicus", "mRatBN7.2/rn7", "Vegfa"),
-        ("rattus_norvegicus", "mRatBN7.2/rn7", "Kdr"),
         ("rattus_norvegicus", "mRatBN7.2/rn7", "Nos3"),
         ("rattus_norvegicus", "mRatBN7.2/rn7", "Cd34"),
     ]
@@ -223,7 +221,6 @@ def fetch_hg19_gene_models(out_json: str) -> None:
         return
     # Canonical RefSeq loci in hg19 (GRCh37)
     loci = {
-        "KDR": {"chrom": "chr4", "start": 55944426, "end": 55991762, "strand": "-", "tss": 55991762},
         "VEGFA": {"chrom": "chr6", "start": 43737946, "end": 43754224, "strand": "+", "tss": 43737946},
         "NOS3": {"chrom": "chr7", "start": 150688144, "end": 150711687, "strand": "+", "tss": 150688144},
         "CD34": {"chrom": "chr1", "start": 208059883, "end": 208084683, "strand": "-", "tss": 208084683},

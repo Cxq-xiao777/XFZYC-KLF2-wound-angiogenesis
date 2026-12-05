@@ -54,12 +54,12 @@ res_266  <- res_266[order(res_266$pvalue), ]
 norm_266 <- counts(dds_266, normalized = TRUE)
 fwrite(res_266, file.path(proc_dir, "GSE266589_DESeq2_results.tsv"), sep = "\t")
 
-targets_266 <- intersect(c("KLF2", "KLF4", "KDR", "ANGPT2", "CD34", "DLL4", "NOTCH1", "VEGFA", "NOS3"), rownames(norm_266))
+targets_266 <- intersect(c("KLF2", "KLF4", "ATF3", "ANGPT2", "ANGPT1", "CD34", "DLL4", "NOTCH1", "VEGFA", "NOS3"), rownames(norm_266))
 norm_266_df <- as.data.frame(t(norm_266[targets_266, , drop = FALSE]))
 norm_266_df$sample_id <- rownames(norm_266_df)
 norm_266_df$condition <- as.character(cold_266[norm_266_df$sample_id, "condition"])
 fwrite(norm_266_df, file.path(proc_dir, "GSE266589_target_norm_counts.tsv"), sep = "\t")
-print(res_266[c("KLF2", "KLF4", "KDR", "ANGPT2", "CD34"), c("baseMean", "log2FoldChange", "pvalue", "padj")])
+print(res_266[c("KLF2", "KLF4", "ATF3", "ANGPT2", "CD34"), c("baseMean", "log2FoldChange", "pvalue", "padj")])
 
 cat("\n=== [2/4] Analyzing GSE152897 (Human PAEC siKLF2/4 vs siControl under LSS, n=6) ===\n")
 raw_152 <- read.table(
@@ -95,7 +95,6 @@ heatmap_ens <- c(
   CXCR4  = "ENSG00000121966",
   SOX17  = "ENSG00000164736",
   APLN   = "ENSG00000171388",
-  KDR    = "ENSG00000128052",
   PGF    = "ENSG00000119630",
   ESM1   = "ENSG00000164283",
   FLT4   = "ENSG00000037280",
@@ -153,13 +152,14 @@ print(gsea_152_df[gsea_152_df$GO_ID == "GO:0016525", c("GO_ID", "Description", "
 
 cat("\n=== [3/4] Annotating ATAC-seq (GSE152889), HiChIP (GSE199832) & ChIP-seq (GSE195926) ===\n")
 hg19_models <- fromJSON(file.path(raw_dir, "hg19_gene_models.json"))
+hg19_models <- hg19_models[intersect(c("VEGFA", "NOS3", "CD34"), names(hg19_models))]
 hg19_loci <- data.frame(
-  gene   = c("KDR", "VEGFA", "NOS3", "CD34", "DLL4", "NOTCH1", "ANGPT2"),
-  chrom  = c(hg19_models$KDR$chrom, hg19_models$VEGFA$chrom, hg19_models$NOS3$chrom, hg19_models$CD34$chrom, "chr15", "chr9", "chr8"),
-  start  = c(hg19_models$KDR$start, hg19_models$VEGFA$start, hg19_models$NOS3$start, hg19_models$CD34$start, 41221531, 139388896, 6357172),
-  end    = c(hg19_models$KDR$end,   hg19_models$VEGFA$end,   hg19_models$NOS3$end,   hg19_models$CD34$end,   41231255, 139440238, 6420930),
-  tss    = c(hg19_models$KDR$tss,   hg19_models$VEGFA$tss,   hg19_models$NOS3$tss,   hg19_models$CD34$tss,   41221531, 139440238, 6420930),
-  strand = c(hg19_models$KDR$strand, hg19_models$VEGFA$strand, hg19_models$NOS3$strand, hg19_models$CD34$strand, "+", "-", "-"),
+  gene   = c("VEGFA", "NOS3", "CD34", "DLL4", "NOTCH1", "ANGPT2"),
+  chrom  = c(hg19_models$VEGFA$chrom, hg19_models$NOS3$chrom, hg19_models$CD34$chrom, "chr15", "chr9", "chr8"),
+  start  = c(hg19_models$VEGFA$start, hg19_models$NOS3$start, hg19_models$CD34$start, 41221531, 139388896, 6357172),
+  end    = c(hg19_models$VEGFA$end,   hg19_models$NOS3$end,   hg19_models$CD34$end,   41231255, 139440238, 6420930),
+  tss    = c(hg19_models$VEGFA$tss,   hg19_models$NOS3$tss,   hg19_models$CD34$tss,   41221531, 139440238, 6420930),
+  strand = c(hg19_models$VEGFA$strand, hg19_models$NOS3$strand, hg19_models$CD34$strand, "+", "-", "-"),
   stringsAsFactors = FALSE
 )
 
@@ -175,7 +175,7 @@ for (i in seq_len(nrow(hg19_loci))) {
     sub$gene <- lc$gene
     sub$genome <- "hg19"
     sub$dist_to_TSS <- round(dist_tss)
-    sub$region_class <- ifelse(abs(dist_tss) <= 5000, "Promoter (±5 kb)", "Gene body / Distal (±25 kb)")
+    sub$region_class <- ifelse(abs(dist_tss) <= 5000, "Promoter (±5 kb)", "Gene body / Flanking (±25 kb)")
     atac_hits[[length(atac_hits) + 1]] <- as.data.frame(sub)
   }
 }
@@ -204,12 +204,12 @@ print(table(loop_hits_df$gene))
 
 # mm10 ChIP-seq peaks (GSE195926)
 mm10_loci <- data.frame(
-  gene   = c("Vegfa", "Kdr", "Nos3", "Cd34", "Dll4", "Notch1"),
-  chrom  = c("chr17", "chr5", "chr5", "chr1", "chr2", "chr2"),
-  start  = c(46016997, 75938849, 24368356, 194774636, 119334173, 26457903),
-  end    = c(46032363, 75985246, 24388043, 194800779, 119344446, 26516663),
-  tss    = c(46032363, 75985246, 24368356, 194774636, 119334173, 26516663),
-  strand = c("-", "-", "+", "+", "+", "-"),
+  gene   = c("Vegfa", "Nos3", "Cd34", "Dll4", "Notch1"),
+  chrom  = c("chr17", "chr5", "chr1", "chr2", "chr2"),
+  start  = c(46016997, 24368356, 194774636, 119334173, 26457903),
+  end    = c(46032363, 24388043, 194800779, 119344446, 26516663),
+  tss    = c(46032363, 24368356, 194774636, 119334173, 26516663),
+  strand = c("-", "+", "+", "+", "-"),
   stringsAsFactors = FALSE
 )
 chip_files <- c(
@@ -258,7 +258,8 @@ build_pwm <- function(pfm_list, tf_label, matrix_id) {
   list(prob = prob, pwm = pwm, ic_long = as.data.frame(ic_long))
 }
 
-scan_promoters <- function(fa_path, pwm_mat, tf_label, matrix_id, min_rel = 0.85) {
+scan_promoters <- function(fa_path, pwm_mat, tf_label, matrix_id, min_rel = 0.85,
+                           target_genes_upper = c("VEGFA", "NOS3", "CD34")) {
   seqs <- readDNAStringSet(fa_path)
   col_min <- sum(apply(pwm_mat, 2, min))
   col_max <- sum(apply(pwm_mat, 2, max))
@@ -267,6 +268,7 @@ scan_promoters <- function(fa_path, pwm_mat, tf_label, matrix_id, min_rel = 0.85
   for (i in seq_along(seqs)) {
     parts <- strsplit(names(seqs)[i], "|", fixed = TRUE)[[1]]
     sp <- parts[1]; sym <- parts[2]; build <- parts[3]
+    if (!(toupper(sym) %in% target_genes_upper)) next
     seq_pos <- seqs[[i]]
     for (st in c("+", "-")) {
       pm <- if (st == "+") pwm_mat else reverseComplement(pwm_mat)

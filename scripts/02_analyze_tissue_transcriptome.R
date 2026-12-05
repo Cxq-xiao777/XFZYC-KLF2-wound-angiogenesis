@@ -88,8 +88,8 @@ tt_cli$symbol <- rownames(tt_cli)
 tt_cli   <- tt_cli[, c("symbol", "logFC", "AveExpr", "t", "P.Value", "adj.P.Val", "B")]
 fwrite(tt_cli, file.path(proc_dir, "GSE289574_CLI_vs_Control_limma.tsv"), sep = "\t")
 
-# Target gene 4-group nonparametric stats + sample-level table
-target_genes <- c("KLF2", "KLF4", "VEGFA", "KDR", "NOS3", "CD34", "PECAM1", "DLL4")
+# Target gene 4-group nonparametric stats + sample-level table (7 core genes)
+target_genes <- c("KLF2", "KLF4", "VEGFA", "NOS3", "CD34", "PECAM1", "DLL4")
 grp_disp <- factor(meta_289$group, levels = c("Control", "IC", "IC-post", "CLI"))
 
 sample_expr_289 <- as.data.frame(t(mat_289[target_genes, , drop = FALSE]))
@@ -205,7 +205,7 @@ cor_long_289_df <- bind_rows(cor_long_289)
 
 cat("\n=== [3/4] Analyzing GSE324978 (Rat Chronic Limb Ischemia, n=20) ===\n")
 rat_dt <- fread(file.path(proc_dir, "GSE324978_fpkm_counts.tsv"))
-rat_targets <- c("Klf2", "Klf4", "Vegfa", "Kdr", "Nos3", "Cd34", "Dll4", "Notch1", "Pecam1")
+rat_targets <- c("Klf2", "Klf4", "Vegfa", "Nos3", "Cd34", "Dll4", "Notch1", "Pecam1")
 
 rat_stats_list   <- list()
 rat_samples_list <- list()
@@ -271,7 +271,7 @@ rat_stats_df   <- bind_rows(rat_stats_list)
 rat_samples_df <- bind_rows(rat_samples_list)
 fwrite(rat_stats_df,   file.path(proc_dir, "GSE324978_rat_limb_ischemia_stats.tsv"), sep = "\t")
 fwrite(rat_samples_df, file.path(proc_dir, "GSE324978_rat_target_samples.tsv"), sep = "\t")
-print(rat_stats_df[rat_stats_df$gene_symbol %in% c("Klf2", "Klf4", "Kdr", "Cd34", "Nos3", "Vegfa"), ])
+print(rat_stats_df[rat_stats_df$gene_symbol %in% c("Klf2", "Klf4", "Cd34", "Nos3", "Vegfa"), ])
 
 cat("\n=== [4/4] Analyzing GSE287118 (Human PAD Calf Muscle Cohort, n=86) ===\n")
 meta_287 <- fread(file.path(proc_dir, "GSE287118_sample_meta.tsv"))
@@ -287,7 +287,6 @@ ens_targets <- c(
   KLF2   = "ENSG00000127528",
   KLF4   = "ENSG00000136826",
   VEGFA  = "ENSG00000112715",
-  KDR    = "ENSG00000128052",
   NOS3   = "ENSG00000164867",
   CD34   = "ENSG00000174059",
   PECAM1 = "ENSG00000261371",

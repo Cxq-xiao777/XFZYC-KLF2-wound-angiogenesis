@@ -14,11 +14,17 @@ suppressPackageStartupMessages({
   library(cowplot)
 })
 
+args        <- commandArgs(trailingOnly = TRUE)
+panels_only <- "--panels-only" %in% args
+panel_arg   <- sub("^--panel=", "", grep("^--panel=", args, value = TRUE))
+only_panel  <- if (length(panel_arg) > 0) toupper(panel_arg[1]) else ""
+pdir_arg    <- sub("^--panels-dir=", "", grep("^--panels-dir=", args, value = TRUE))
+
 base_dir   <- normalizePath(".", mustWork = TRUE)
 raw_dir    <- file.path(base_dir, "data", "raw")
 proc_dir   <- file.path(base_dir, "data", "processed")
 fig_dir    <- file.path(base_dir, "figures")
-panels_dir <- file.path(fig_dir, "panels")
+panels_dir <- if (length(pdir_arg) > 0) pdir_arg[1] else file.path(fig_dir, "panels")
 dir.create(panels_dir, recursive = TRUE, showWarnings = FALSE)
 
 grDevices::quartzFonts(
@@ -113,7 +119,7 @@ p7A_vol <- ggplot(r266, aes(x = log2FoldChange, y = y_plot)) +
   ggrepel::geom_label_repel(
     data = hl_266,
     aes(label = symbol, color = hl_grp),
-    family = "TNR", fontface = "bold", size = 2.25,
+    family = "TNR", fontface = "bold.italic", size = 2.25,
     fill = alpha("white", 0.90), label.size = 0.2, label.padding = unit(0.1, "lines"),
     box.padding = 0.36, point.padding = 0.22, min.segment.length = 0,
     segment.size = 0.35, segment.color = "#444444", max.overlaps = Inf, force = 2.0, seed = 42
@@ -122,16 +128,17 @@ p7A_vol <- ggplot(r266, aes(x = log2FoldChange, y = y_plot)) +
   coord_cartesian(xlim = c(-6.5, 6.5), ylim = c(0, 32.5)) +
   labs(
     title = NULL,
-    x = expression(bold(log[2]*"FC (Ad-SRSF1 / Ctrl)")),
-    y = expression(bold(-log[10]*"("*italic(P)*") [cap=30]"))
+    x = expression(bold(log[2]*"FC (Ad-SRSF1 / Ad-GFP)")),
+    y = expression(bold(-log[10]*"("*bolditalic(p)*") [cap = 30]"))
   ) +
   theme_sci() +
   theme(plot.margin = margin(3, 1.5, 3, 3, unit = "mm"))
 
+genes_7a <- c("KLF2", "KLF4", "ATF3", "ANGPT2")
 norm_266_df <- fread(file.path(proc_dir, "GSE266589_target_norm_counts.tsv")) %>%
-  pivot_longer(cols = c("KLF2", "KLF4", "KDR", "ANGPT2"), names_to = "gene", values_to = "norm_cnt") %>%
+  pivot_longer(cols = all_of(genes_7a), names_to = "gene", values_to = "norm_cnt") %>%
   mutate(
-    gene = factor(gene, levels = c("KLF2", "KLF4", "KDR", "ANGPT2")),
+    gene = factor(gene, levels = genes_7a),
     condition = factor(ifelse(condition == "Ctrl", "Ad-GFP", "Ad-SRSF1"), levels = c("Ad-GFP", "Ad-SRSF1")),
     log_expr = log2(norm_cnt + 1)
   )
@@ -141,9 +148,9 @@ sum_266 <- norm_266_df %>%
   summarise(mean_v = mean(log_expr), sd_v = sd(log_expr), .groups = "drop")
 
 sig_266 <- r266 %>%
-  filter(symbol %in% c("KLF2", "KLF4", "KDR", "ANGPT2")) %>%
+  filter(symbol %in% genes_7a) %>%
   transmute(
-    gene = factor(symbol, levels = c("KLF2", "KLF4", "KDR", "ANGPT2")),
+    gene = factor(symbol, levels = genes_7a),
     star = ifelse(pvalue < 0.001, "***", ifelse(pvalue < 0.01, "**", ifelse(pvalue < 0.05, "*", "ns")))
   ) %>%
   left_join(
@@ -173,6 +180,7 @@ p7A_bar <- ggplot(norm_266_df, aes(x = condition, y = log_expr, fill = condition
   ) +
   theme_sci() +
   theme(
+    strip.text = element_text(face = "bold.italic"),
     axis.text.x = element_text(angle = 25, hjust = 1, size = 6.2),
     plot.margin = margin(3, 3, 3, 1.5, unit = "mm")
   )
@@ -183,7 +191,7 @@ p7A <- p7A_vol + p7A_bar + plot_layout(widths = c(1.08, 1))
 # Panel 7B: GSE152897 Human PAEC siKLF2/4 vs siControl Z-score Heatmap + log2FC
 # ==============================================================================
 vst_df <- fread(file.path(proc_dir, "GSE152897_vst_targets.tsv")) %>%
-  filter(symbol %in% c("DLL4", "ANGPT2", "UNC5B", "CXCR4", "SOX17", "APLN", "KDR", "PGF", "ESM1", "VEGFA", "NOS3", "KLF2", "KLF4")) %>%
+  filter(symbol %in% c("DLL4", "ANGPT2", "UNC5B", "CXCR4", "SOX17", "APLN", "PGF", "ESM1", "VEGFA", "NOS3", "KLF2", "KLF4")) %>%
   arrange(desc(log2FoldChange))
 
 samp_cols <- c("LC2", "LC3", "LC4", "LK2", "LK3", "LK4")
@@ -228,12 +236,13 @@ p7B_anno <- ggplot(anno_top, aes(x = samp_lbl, y = y, fill = group)) +
 p7B_heat <- ggplot(heat_long, aes(x = samp_lbl, y = symbol, fill = zscore)) +
   geom_tile(color = "white", linewidth = 0.4) +
   scale_fill_gradient2(low = "#235789", mid = "#FFFFFF", high = "#C85A32", midpoint = 0,
-                       limits = c(-1.8, 1.8), oob = scales::squish, name = "Z-score") +
+                       limits = c(-1.8, 1.8), oob = scales::squish,
+                       name = expression(bold(bolditalic(z)*"-score"))) +
   labs(x = NULL, y = NULL) +
   theme_sci() +
   theme(
     axis.text.x = element_text(angle = 30, hjust = 1, size = 6.4),
-    axis.text.y = element_text(size = 6.8, face = "bold"),
+    axis.text.y = element_text(size = 6.8, face = "bold.italic"),
     axis.line = element_blank(),
     axis.ticks = element_blank(),
     legend.position = "bottom",
@@ -292,12 +301,13 @@ p7C_top <- ggplot(ora_152, aes(x = neglog10padj, y = clean_term)) +
   geom_segment(aes(x = 0, xend = neglog10padj, y = clean_term, yend = clean_term), color = "#FCE0C1", linewidth = 0.9) +
   geom_point(aes(size = Count, fill = neglog10padj), shape = 21, color = "#1A1A1A", stroke = 0.45) +
   geom_vline(xintercept = -log10(0.05), linetype = "dashed", color = "#666666", linewidth = 0.4) +
-  scale_fill_gradient(low = "#F0AD6B", high = "#C85A32", name = expression(-log[10]*"(FDR)")) +
+  scale_fill_gradient(low = "#F0AD6B", high = "#C85A32", name = expression(bold(-log[10]*"(FDR)")),
+                      guide = guide_colorbar(display = "gradient")) +
   scale_size_continuous(range = c(2.0, 4.0), breaks = c(15, 25, 30), name = "Genes") +
   scale_x_continuous(expand = expansion(mult = c(0.02, 0.16))) +
   labs(
     title = NULL,
-    x = expression(bold(-log[10]*"(Adjusted "*italic(P)*" value)")),
+    x = expression(bold(-log[10]*"(Adjusted "*bolditalic(p)*" value)")),
     y = NULL
   ) +
   theme_sci() +
@@ -329,17 +339,26 @@ calc_gsea_curve <- function(stats_vec, gene_set) {
   )
 }
 gc_neg <- calc_gsea_curve(ec_res$ranks_152, go_list[[neg_ang_name]])
-gsea_lbl <- sprintf("GO:0016525 (Neg. Reg.)\nNES = %.2f, P = %.4f\nFDR = %.3f",
-                    neg_ang_row$NES[1], neg_ang_row$pval[1], neg_ang_row$padj[1])
+nes_neg_str <- ifelse(neg_ang_row$NES[1] < 0,
+                      sprintf("\u2212%.2f", abs(neg_ang_row$NES[1])),
+                      sprintf("%.2f", neg_ang_row$NES[1]))
+gsea_line2_expr <- sprintf("bold('NES = %s,')~bolditalic(p)==bold('%.4f')",
+                           nes_neg_str, neg_ang_row$pval[1])
+gsea_line3_txt  <- sprintf("FDR = %.3f", neg_ang_row$padj[1])
 
 p7C_bot <- ggplot(gc_neg$curve, aes(x = rank, y = es)) +
   geom_hline(yintercept = 0, linetype = "dashed", color = "#777777", linewidth = 0.35) +
   geom_line(color = "#3B7DD8", linewidth = 0.72) +
   geom_segment(data = gc_neg$ticks, aes(x = rank, xend = rank, y = -0.49, yend = -0.57),
                color = "#235789", linewidth = 0.3, alpha = 0.8) +
-  annotate("label", x = 300, y = -0.31, label = gsea_lbl, hjust = 0, vjust = 0.5,
-           family = "TNR", fontface = "bold", size = 1.62, lineheight = 0.95, color = "#235789",
-           fill = alpha("white", 0.92), linewidth = 0.2, label.padding = unit(0.14, "lines")) +
+  annotate("rect", xmin = 300, xmax = 9900, ymin = -0.45, ymax = -0.17,
+           fill = alpha("white", 0.92), color = "#235789", linewidth = 0.25) +
+  annotate("text", x = 550, y = -0.225, label = "GO:0016525 (Neg. Reg.)", hjust = 0, vjust = 0.5,
+           family = "TNR", fontface = "bold", size = 1.68, color = "#235789") +
+  annotate("text", x = 550, y = -0.310, label = gsea_line2_expr, parse = TRUE, hjust = 0, vjust = 0.5,
+           family = "TNR", size = 1.68, color = "#235789") +
+  annotate("text", x = 550, y = -0.395, label = gsea_line3_txt, hjust = 0, vjust = 0.5,
+           family = "TNR", fontface = "bold", size = 1.68, color = "#235789") +
   scale_x_continuous(breaks = c(0, 4000, 8000, 12000), labels = c("0", "4k", "8k", "12k"), expand = c(0.02, 0)) +
   coord_cartesian(ylim = c(-0.60, 0.12)) +
   labs(
@@ -355,7 +374,7 @@ p7C_bot <- ggplot(gc_neg$curve, aes(x = rank, y = es)) +
 p7C <- p7C_top / p7C_bot + plot_layout(heights = c(1.35, 1))
 
 # ==============================================================================
-# Panel 7D: Multi-Track Chromatin Regulation (hg19 KDR & VEGFA)
+# Panel 7D: Multi-Track Chromatin Regulation (hg19 VEGFA & CD34)
 # ==============================================================================
 plot_locus_track <- function(gene_sym, xmin, xmax) {
   gm    <- ec_res$hg19_models[[gene_sym]]
@@ -387,8 +406,12 @@ plot_locus_track <- function(gene_sym, xmin, xmax) {
     filter(gene == gene_sym, peak_end >= xmin, peak_start <= xmax)
 
   min_p <- min(loops$PValue, na.rm = TRUE)
-  p_note <- sprintf("%s | HiChIP loops: n=%d (min P=%.1e) | ATAC peaks: n=%d",
-                    gene_sym, nrow(loops), min_p, nrow(atac))
+  sc_p  <- strsplit(formatC(min_p, format = "e", digits = 1), "e")[[1]]
+  p_note_expr <- sprintf(
+    "bolditalic('%s')*bold(' | HiChIP loops: ')*bolditalic(n)*bold(' = %d (min ')*bolditalic(p)*bold(' = %s')%%*%%bold('10')^bold(%d)*bold(') | ATAC peaks: ')*bolditalic(n)*bold(' = %d')",
+    gene_sym, nrow(loops), sc_p[1], as.integer(sc_p[2]), nrow(atac)
+  )
+  y_track_lbls <- parse(text = c(sprintf("bolditalic('%s')", gene_sym), "bold('ATAC')", "bold('HiChIP')"))
 
   g <- ggplot() +
     # Track divider lines & labels
@@ -399,19 +422,19 @@ plot_locus_track <- function(gene_sym, xmin, xmax) {
     # ATAC-seq peaks (y: 0.24..0.46)
     geom_rect(data = atac, aes(xmin = peak_start / 1e6, xmax = peak_end / 1e6, ymin = 0.26, ymax = 0.46, fill = region_class),
               color = NA) +
-    scale_fill_manual(values = c("Promoter (±5 kb)" = "#E68A2E", "Gene body / Distal (±25 kb)" = "#6B8EAD"), name = "ATAC Peaks") +
+    scale_fill_manual(values = c("Promoter (±5 kb)" = "#E68A2E", "Gene body / Flanking (±25 kb)" = "#6B8EAD"), name = "ATAC Peaks") +
     # Gene intron line + exons (y: 0.05..0.15)
     annotate("segment", x = gm$start / 1e6, xend = gm$end / 1e6, y = 0.10, yend = 0.10, color = "#1A1A1A", linewidth = 0.5) +
     geom_rect(data = exons, aes(xmin = start / 1e6, xmax = end / 1e6, ymin = 0.05, ymax = 0.15), fill = "#235789", color = "#235789") +
     # TSS marker
     annotate("segment", x = gm$tss / 1e6, xend = gm$tss / 1e6, y = 0.02, yend = 0.52,
              linetype = "dashed", color = "#C85A32", linewidth = 0.45) +
-    annotate("text", x = (xmin + 0.015 * (xmax - xmin)) / 1e6, y = 1.43, label = p_note,
-             hjust = 0, family = "TNR", size = 2.05, fontface = "bold", color = "#333333") +
+    annotate("text", x = (xmin + 0.015 * (xmax - xmin)) / 1e6, y = 1.43, label = p_note_expr, parse = TRUE,
+             hjust = 0, family = "TNR", size = 2.05, color = "#333333") +
     annotate("text", x = gm$tss / 1e6, y = 0.50, label = "TSS", hjust = -0.15, family = "TNR",
              size = 1.9, fontface = "bold", color = "#C85A32") +
     scale_x_continuous(limits = c(xmin / 1e6, xmax / 1e6), expand = c(0.01, 0), labels = function(x) sprintf("%.2f", x)) +
-    scale_y_continuous(limits = c(0, 1.52), breaks = c(0.10, 0.36, 0.95), labels = c(gene_sym, "ATAC", "HiChIP")) +
+    scale_y_continuous(limits = c(0, 1.52), breaks = c(0.10, 0.36, 0.95), labels = y_track_lbls) +
     labs(title = NULL, x = sprintf("%s Position (Mb, hg19)", gm$chrom), y = NULL) +
     theme_sci() +
     theme(
@@ -424,14 +447,14 @@ plot_locus_track <- function(gene_sym, xmin, xmax) {
   g
 }
 
-p7D_kdr   <- plot_locus_track("KDR",   55865000, 56195000)
-p7D_vegfa <- plot_locus_track("VEGFA", 43640000, 44048000)
+p7D_vegfa <- plot_locus_track("VEGFA", 43640000,  44048000)
+p7D_cd34  <- plot_locus_track("CD34",  207995000, 208108000)
 
 # Add clean shared legend strip at top of 7D
 leg_7d_df <- data.frame(
   x = c(1, 2, 3, 4), y = 1,
-  lbl = factor(c("Lost Loop (siKLF)", "Gained Loop (siKLF)", "Promoter ATAC (±5 kb)", "Distal ATAC (±25 kb)"),
-               levels = c("Lost Loop (siKLF)", "Gained Loop (siKLF)", "Promoter ATAC (±5 kb)", "Distal ATAC (±25 kb)")),
+  lbl = factor(c("Lost Loop (siKLF)", "Gained Loop (siKLF)", "Promoter ATAC (±5 kb)", "Gene body / Distal ATAC"),
+               levels = c("Lost Loop (siKLF)", "Gained Loop (siKLF)", "Promoter ATAC (±5 kb)", "Gene body / Distal ATAC")),
   col = c("#3B7DD8", "#C85A32", "#E68A2E", "#6B8EAD")
 )
 p7D_leg <- ggplot(leg_7d_df, aes(x = x, y = y, color = lbl)) +
@@ -443,7 +466,7 @@ p7D_leg <- ggplot(leg_7d_df, aes(x = x, y = y, color = lbl)) +
         plot.margin = margin(0, 1, 0, 9, unit = "mm"))
 leg_grob <- cowplot::get_legend(p7D_leg)
 
-p7D <- cowplot::plot_grid(leg_grob, p7D_kdr, p7D_vegfa, ncol = 1, rel_heights = c(0.14, 1, 1))
+p7D <- cowplot::plot_grid(leg_grob, p7D_vegfa, p7D_cd34, ncol = 1, rel_heights = c(0.14, 1, 1))
 
 # ==============================================================================
 # Panel 7E: JASPAR Base Probability Matrix Heatmap + Consensus Strip (Option 4A)
@@ -520,10 +543,10 @@ p7E <- ggplot() +
 # ==============================================================================
 # Panel 7F: Cross-Species (Human hg38 & Rat rn7) Promoter Binding Map & Score Matrix
 # ==============================================================================
-jp_all <- fread(file.path(proc_dir, "JASPAR_promoter_binding_sites.tsv"))
+jp_all <- fread(file.path(proc_dir, "JASPAR_promoter_binding_sites.tsv")) %>%
+  filter(toupper(gene) %in% c("VEGFA", "NOS3", "CD34"))
 row_order <- c(
   "Human VEGFA", "Rat Vegfa",
-  "Human KDR",   "Rat Kdr",
   "Human NOS3",  "Rat Nos3",
   "Human CD34",  "Rat Cd34"
 )
@@ -538,23 +561,32 @@ jp_hc <- jp_all %>%
 bg_bands <- data.frame(
   y_num = seq_along(row_order),
   prom_lbl = factor(rev(row_order), levels = rev(row_order)),
-  pair_grp = rep(1:4, each = 2) %% 2 == 1
+  pair_grp = rep(1:3, each = 2) %% 2 == 1
 )
+
+y_prom_exprs <- parse(text = c(
+  "bold('Rat')~bolditalic('Cd34')",
+  "bold('Human')~bolditalic('CD34')",
+  "bold('Rat')~bolditalic('Nos3')",
+  "bold('Human')~bolditalic('NOS3')",
+  "bold('Rat')~bolditalic('Vegfa')",
+  "bold('Human')~bolditalic('VEGFA')"
+))
 
 p7F_map <- ggplot() +
   geom_rect(data = subset(bg_bands, pair_grp), aes(xmin = -2050, xmax = 250, ymin = y_num - 0.48, ymax = y_num + 0.48),
             fill = "#F5F3EF", color = NA) +
-  annotate("rect", xmin = -500, xmax = 200, ymin = 0.5, ymax = 8.5, fill = "#FCE0C1", alpha = 0.25) +
-  geom_hline(yintercept = 1:8, color = "#D9D5CF", linewidth = 0.35) +
+  annotate("rect", xmin = -500, xmax = 200, ymin = 0.5, ymax = 6.5, fill = "#FCE0C1", alpha = 0.25) +
+  geom_hline(yintercept = 1:6, color = "#D9D5CF", linewidth = 0.35) +
   geom_vline(xintercept = 0, linetype = "dashed", color = "#C85A32", linewidth = 0.55) +
   geom_segment(data = jp_hc, aes(x = pos_rel_TSS, xend = pos_rel_TSS, y = y_num, yend = y_off, color = TF),
                linewidth = 0.38, alpha = 0.85) +
   geom_point(data = jp_hc, aes(x = pos_rel_TSS, y = y_off, color = TF, shape = TF), size = 1.65, alpha = 0.9) +
-  scale_color_manual(values = c("KLF2" = "#E68A2E", "KLF4" = "#3B7DD8"), name = "TF (Score >= 90%)") +
-  scale_shape_manual(values = c("KLF2" = 16, "KLF4" = 18), name = "TF (Score >= 90%)") +
+  scale_color_manual(values = c("KLF2" = "#E68A2E", "KLF4" = "#3B7DD8"), name = "TF (Score \u2265 90%)") +
+  scale_shape_manual(values = c("KLF2" = 16, "KLF4" = 18), name = "TF (Score \u2265 90%)") +
   scale_x_continuous(limits = c(-2050, 250), breaks = c(-2000, -1500, -1000, -500, 0),
-                     labels = c("-2.0 kb", "-1.5 kb", "-1.0 kb", "-0.5 kb", "TSS")) +
-  scale_y_continuous(breaks = 1:8, labels = rev(row_order), expand = c(0.03, 0)) +
+                     labels = c("\u22122.0 kb", "\u22121.5 kb", "\u22121.0 kb", "\u22120.5 kb", "TSS")) +
+  scale_y_continuous(limits = c(0.5, 6.5), breaks = 1:6, labels = y_prom_exprs, expand = c(0.03, 0)) +
   labs(title = NULL, x = "Position Relative to TSS", y = NULL) +
   theme_sci() +
   theme(
@@ -565,20 +597,24 @@ p7F_map <- ggplot() +
     plot.margin = margin(3, 1.5, 3, 2, unit = "mm")
   )
 
-# Max relative score matrix across all 16 combinations
+# Max relative score matrix across all 12 combinations
 max_mat <- jp_all %>%
   group_by(species, gene, TF) %>%
   summarise(max_pct = max(rel_score) * 100, n_sites = n(), .groups = "drop") %>%
   mutate(
     prom_lbl = factor(paste(species, gene), levels = rev(row_order)),
+    y_num = as.numeric(prom_lbl),
     TF = factor(TF, levels = c("KLF2", "KLF4")),
-    lbl = sprintf("%.1f%%\n(n=%d)", max_pct, n_sites)
+    pct_lbl = sprintf("%.1f%%", max_pct),
+    n_lbl = sprintf("bold('(')*bolditalic(n)*bold(' = %d)')", n_sites)
   )
 
-p7F_mat <- ggplot(max_mat, aes(x = TF, y = prom_lbl, fill = max_pct)) +
-  geom_tile(color = "white", linewidth = 0.5) +
-  geom_text(aes(label = lbl), family = "TNR", fontface = "bold", size = 1.95, lineheight = 0.85, color = "white") +
+p7F_mat <- ggplot(max_mat, aes(x = TF, y = y_num, fill = max_pct)) +
+  geom_tile(height = 0.96, color = "white", linewidth = 0.5) +
+  geom_text(aes(y = y_num + 0.16, label = pct_lbl), family = "TNR", fontface = "bold", size = 1.95, color = "white") +
+  geom_text(aes(y = y_num - 0.17, label = n_lbl), parse = TRUE, family = "TNR", size = 1.95, color = "white") +
   scale_fill_gradient(low = "#7CB5EC", high = "#C85A32", limits = c(89, 100), name = "Max %") +
+  scale_y_continuous(limits = c(0.5, 6.5), breaks = 1:6, expand = c(0.03, 0)) +
   labs(title = NULL, x = "Peak Score", y = NULL) +
   theme_sci() +
   theme(
@@ -595,26 +631,28 @@ p7F <- p7F_map + p7F_mat + plot_layout(widths = c(2.45, 1))
 # ==============================================================================
 # Assemble Full Figure 7 (180 mm x 220 mm) with Clean Panel Labels A-F
 # ==============================================================================
-tag_panel <- function(p, tag_chr) {
-  cowplot::ggdraw() +
-    cowplot::draw_plot(p, x = 0.025, y = 0, width = 0.975, height = 0.97) +
-    cowplot::draw_label(tag_chr, x = 0.008, y = 0.992, hjust = 0, vjust = 1,
-                        fontfamily = "TNR", fontface = "bold", size = 13, color = "#1A1A1A")
+if (!panels_only) {
+  tag_panel <- function(p, tag_chr) {
+    cowplot::ggdraw() +
+      cowplot::draw_plot(p, x = 0.025, y = 0, width = 0.975, height = 0.97) +
+      cowplot::draw_label(tag_chr, x = 0.008, y = 0.992, hjust = 0, vjust = 1,
+                          fontfamily = "TNR", fontface = "bold", size = 13, color = "#1A1A1A")
+  }
+
+  row1 <- cowplot::plot_grid(tag_panel(p7A, "A"), tag_panel(p7B, "B"), ncol = 2, rel_widths = c(0.49, 0.51))
+  row2 <- cowplot::plot_grid(tag_panel(p7C, "C"), tag_panel(p7D, "D"), ncol = 2, rel_widths = c(0.44, 0.56))
+  row3 <- cowplot::plot_grid(tag_panel(p7E, "E"), tag_panel(p7F, "F"), ncol = 2, rel_widths = c(0.35, 0.65))
+
+  fig7_full <- cowplot::plot_grid(row1, row2, row3, ncol = 1, rel_heights = c(0.95, 1.08, 0.97))
+
+  save_pub_plot(fig7_full, file.path(fig_dir, "Figure7_EC_KLF2_KLF4_Mechanism"), w_mm = 180, h_mm = 220, make_tiff = TRUE)
 }
 
-row1 <- cowplot::plot_grid(tag_panel(p7A, "A"), tag_panel(p7B, "B"), ncol = 2, rel_widths = c(0.49, 0.51))
-row2 <- cowplot::plot_grid(tag_panel(p7C, "C"), tag_panel(p7D, "D"), ncol = 2, rel_widths = c(0.44, 0.56))
-row3 <- cowplot::plot_grid(tag_panel(p7E, "E"), tag_panel(p7F, "F"), ncol = 2, rel_widths = c(0.35, 0.65))
-
-fig7_full <- cowplot::plot_grid(row1, row2, row3, ncol = 1, rel_heights = c(0.95, 1.08, 0.97))
-
-save_pub_plot(fig7_full, file.path(fig_dir, "Figure7_EC_KLF2_KLF4_Mechanism"), w_mm = 180, h_mm = 220, make_tiff = TRUE)
-
-save_pub_plot(p7A, file.path(panels_dir, "Fig7A"), w_mm = 95,  h_mm = 70, make_tiff = FALSE)
-save_pub_plot(p7B, file.path(panels_dir, "Fig7B"), w_mm = 95,  h_mm = 70, make_tiff = FALSE)
-save_pub_plot(p7C, file.path(panels_dir, "Fig7C"), w_mm = 84,  h_mm = 76, make_tiff = FALSE)
-save_pub_plot(p7D, file.path(panels_dir, "Fig7D"), w_mm = 105, h_mm = 76, make_tiff = FALSE)
-save_pub_plot(p7E, file.path(panels_dir, "Fig7E"), w_mm = 62,  h_mm = 68, make_tiff = FALSE)
-save_pub_plot(p7F, file.path(panels_dir, "Fig7F"), w_mm = 124, h_mm = 68, make_tiff = FALSE)
+if (only_panel == "" || only_panel == "7A") save_pub_plot(p7A, file.path(panels_dir, "Fig7A"), w_mm = 95,  h_mm = 70, make_tiff = FALSE)
+if (only_panel == "" || only_panel == "7B") save_pub_plot(p7B, file.path(panels_dir, "Fig7B"), w_mm = 95,  h_mm = 70, make_tiff = FALSE)
+if (only_panel == "" || only_panel == "7C") save_pub_plot(p7C, file.path(panels_dir, "Fig7C"), w_mm = 84,  h_mm = 76, make_tiff = FALSE)
+if (only_panel == "" || only_panel == "7D") save_pub_plot(p7D, file.path(panels_dir, "Fig7D"), w_mm = 105, h_mm = 76, make_tiff = FALSE)
+if (only_panel == "" || only_panel == "7E") save_pub_plot(p7E, file.path(panels_dir, "Fig7E"), w_mm = 62,  h_mm = 68, make_tiff = FALSE)
+if (only_panel == "" || only_panel == "7F") save_pub_plot(p7F, file.path(panels_dir, "Fig7F"), w_mm = 124, h_mm = 68, make_tiff = FALSE)
 
 cat("\n=== Step 05 (Figure 7) generated successfully! ===\n")
