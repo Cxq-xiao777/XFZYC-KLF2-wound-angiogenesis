@@ -14,7 +14,7 @@ All datasets are publicly available without restriction:
 | `GSE266589` | NCBI GEO | *Homo sapiens* | HUVEC bulk RNA-seq (*n* = 6) | Pro-angiogenic endothelial activation (Ad-SRSF1 vs. Ad-GFP) |
 | `GSE152897` | NCBI GEO | *Homo sapiens* | PAEC bulk RNA-seq under LSS (*n* = 6) | *KLF2*/*KLF4* double knockdown loss-of-function analysis |
 | `GSE152889` | NCBI GEO | *Homo sapiens* | PAEC ATAC-seq union peaks (hg19, *n* = 6) | Open chromatin annotation at angiogenic gene loci |
-| `GSE199832` | NCBI GEO | *Homo sapiens* | PAEC H3K27ac HiChIP loops (hg19, *n* = 4) | Differential enhancer–promoter chromatin looping |
+| `GSE199832` | NCBI GEO | *Homo sapiens* | PAEC H3K27ac HiChIP loops (hg19, *n* = 4) | Differential H3K27ac-associated chromatin looping |
 | `GSE195926` | NCBI GEO | *Mus musculus* | Primary EC KLF2/KLF4-FLAG ChIP-seq (mm10) | In vivo endothelial chromatin occupancy |
 | `MA1515.2` / `MA0039.5` | JASPAR 2024 CORE | Human & Rat (`hg38`, `rn7`) | Promoter PWM scanning (−2000 to +200 bp) | Putative cross-species promoter binding motif screening |
 
