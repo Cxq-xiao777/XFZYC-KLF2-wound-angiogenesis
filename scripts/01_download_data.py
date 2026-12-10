@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Stage 3 Step 1: Download public GEO multi-omics datasets, JASPAR 2024 PFMs,
-Ensembl GRCh38/mRatBN7.2 promoter sequences (-2000 to +200 bp), and UCSC hg19
+Ensembl GRCh38/GRCr8 promoter sequences (-2000 to +200 bp), and UCSC hg19
 exon annotations for downstream R analysis and visualization.
 """
 
@@ -158,17 +158,31 @@ def parse_gse324978_table(xlsx_path: str, out_tsv: str) -> None:
 
 
 def fetch_promoters(out_fasta: str, out_meta: str) -> None:
-    if os.path.exists(out_fasta) and os.path.exists(out_meta) and os.path.getsize(out_fasta) > 0:
-        print("[SKIP] Promoter FASTA and metadata already exist.")
-        return
     targets = [
         ("homo_sapiens", "GRCh38/hg38", "VEGFA"),
         ("homo_sapiens", "GRCh38/hg38", "NOS3"),
         ("homo_sapiens", "GRCh38/hg38", "CD34"),
-        ("rattus_norvegicus", "mRatBN7.2/rn7", "Vegfa"),
-        ("rattus_norvegicus", "mRatBN7.2/rn7", "Nos3"),
-        ("rattus_norvegicus", "mRatBN7.2/rn7", "Cd34"),
+        ("rattus_norvegicus", "GRCr8", "Vegfa"),
+        ("rattus_norvegicus", "GRCr8", "Nos3"),
+        ("rattus_norvegicus", "GRCr8", "Cd34"),
     ]
+    if os.path.exists(out_fasta) and os.path.exists(out_meta) and os.path.getsize(out_fasta) > 0:
+        try:
+            with open(out_meta, "r", encoding="utf-8") as mf:
+                cached_meta = json.load(mf)
+            expected_syms = [t[2] for t in targets]
+            expected_builds = [t[1] for t in targets]
+            if (
+                isinstance(cached_meta, list)
+                and [r.get("symbol") for r in cached_meta] == expected_syms
+                and [r.get("genome_build") for r in cached_meta] == expected_builds
+                and all(r.get("assembly_name") and r.get("canonical_transcript") for r in cached_meta)
+            ):
+                print("[SKIP] Promoter FASTA and validated metadata already exist.")
+                return
+            print("[INFO] Cached promoter metadata missing required fields or targets; refreshing.")
+        except Exception:
+            print("[INFO] Cached promoter metadata unreadable; refreshing.")
     meta_records = []
     fasta_lines = []
     for sp, build, sym in targets:
@@ -195,6 +209,8 @@ def fetch_promoters(out_fasta: str, out_meta: str) -> None:
         meta_records.append({
             "species": sp,
             "genome_build": build,
+            "assembly_name": info.get("assembly_name", build),
+            "canonical_transcript": info.get("canonical_transcript", ""),
             "symbol": sym,
             "ensembl_id": info["id"],
             "chrom": f"chr{chrom}",
@@ -297,7 +313,7 @@ def main() -> None:
         os.path.join(PROC_DIR, "GSE324978_fpkm_counts.tsv"),
     )
     fetch_promoters(
-        os.path.join(RAW_DIR, "promoters_hg38_rn7.fa"),
+        os.path.join(RAW_DIR, "promoters_hg38_grcr8.fa"),
         os.path.join(RAW_DIR, "promoters_meta.json"),
     )
     fetch_hg19_gene_models(os.path.join(RAW_DIR, "hg19_gene_models.json"))

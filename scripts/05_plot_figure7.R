@@ -333,8 +333,10 @@ calc_gsea_curve <- function(stats_vec, gene_set) {
   dn <- rep(1 / Nm, N); dn[hits] <- 0
   rs <- cumsum(up - dn)
   idx_pts <- sort(unique(c(0, hits - 1, hits, N)))
+  es_vec  <- c(0, rs[idx_pts[idx_pts > 0]])
+  stopifnot(length(es_vec) == length(idx_pts), abs(tail(es_vec, 1)) < 1e-8)
   list(
-    curve = data.frame(rank = idx_pts, es = ifelse(idx_pts == 0, 0, rs[idx_pts])),
+    curve = data.frame(rank = idx_pts, es = es_vec),
     ticks = data.frame(rank = hits)
   )
 }
@@ -541,7 +543,7 @@ p7E <- ggplot() +
   )
 
 # ==============================================================================
-# Panel 7F: Cross-Species (Human hg38 & Rat rn7) Promoter Binding Map & Score Matrix
+# Panel 7F: Cross-Species (Human hg38 & Rat GRCr8) Promoter Binding Map & Score Matrix
 # ==============================================================================
 jp_all <- fread(file.path(proc_dir, "JASPAR_promoter_binding_sites.tsv")) %>%
   filter(toupper(gene) %in% c("VEGFA", "NOS3", "CD34"))
@@ -615,7 +617,7 @@ p7F_mat <- ggplot(max_mat, aes(x = TF, y = y_num, fill = max_pct)) +
   geom_text(aes(y = y_num - 0.17, label = n_lbl), parse = TRUE, family = "TNR", size = 1.95, color = "white") +
   scale_fill_gradient(low = "#7CB5EC", high = "#C85A32", limits = c(89, 100), name = "Max %") +
   scale_y_continuous(limits = c(0.5, 6.5), breaks = 1:6, expand = c(0.03, 0)) +
-  labs(title = NULL, x = "Peak Score", y = NULL) +
+  labs(title = NULL, x = "Peak Score (n: \u226585%)", y = NULL) +
   theme_sci() +
   theme(
     axis.text.y = element_blank(),

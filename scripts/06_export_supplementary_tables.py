@@ -40,36 +40,28 @@ def is_number(val: str) -> bool:
 def build_styles_xml() -> str:
     return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="3">
-    <font><sz val="10"/><name val="Times New Roman"/></font>
-    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Times New Roman"/></font>
-    <font><sz val="10"/><color rgb="FF1A1A1A"/><name val="Times New Roman"/></font>
+  <fonts count="2">
+    <font><sz val="10"/><color rgb="FF000000"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="10"/><color rgb="FF000000"/><name val="Times New Roman"/></font>
   </fonts>
-  <fills count="4">
+  <fills count="2">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF235789"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF6F8FA"/></patternFill></fill>
   </fills>
-  <borders count="2">
+  <borders count="1">
     <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border>
-      <left style="thin"><color rgb="FFD9E1E8"/></left>
-      <right style="thin"><color rgb="FFD9E1E8"/></right>
-      <top style="thin"><color rgb="FFD9E1E8"/></top>
-      <bottom style="thin"><color rgb="FFD9E1E8"/></bottom>
-    </border>
   </borders>
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="4">
+  <cellXfs count="3">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
-      <alignment horizontal="center" vertical="center" wrapText="1"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">
+      <alignment vertical="center" wrapText="1"/>
     </xf>
-    <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>
-    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">
+      <alignment vertical="center" wrapText="1"/>
+    </xf>
   </cellXfs>
 </styleSheet>
 """
@@ -83,7 +75,7 @@ def build_sheet_xml(rows: list[list[str]]) -> str:
     for r_idx, row in enumerate(rows[:500]):
         for c_idx, val in enumerate(row):
             s = str(val)
-            w = min(max(len(s) + 3, 10), 46)
+            w = min(max(len(s) + 3, 12), 62)
             if w > col_widths[c_idx]:
                 col_widths[c_idx] = float(w)
 
@@ -101,7 +93,26 @@ def build_sheet_xml(rows: list[list[str]]) -> str:
     parts.append("</cols><sheetData>")
 
     for r_idx, row in enumerate(rows, start=1):
-        ht = ' ht="24" customHeight="1"' if r_idx == 1 else ""
+        if r_idx == 1:
+            max_hdr_lines = max(
+                (max(1, (len(str(v)) + int(col_widths[c_idx]) - 3) // max(1, int(col_widths[c_idx]) - 2))
+                 for c_idx, v in enumerate(row)),
+                default=1,
+            )
+            hdr_ht = max(30, 14 * max_hdr_lines + 6)
+            ht = f' ht="{hdr_ht}" customHeight="1"'
+        else:
+            max_lines = 1
+            for c_idx, raw_v in enumerate(row):
+                s = "" if raw_v is None else str(raw_v)
+                if not is_number(s) and len(s) > col_widths[c_idx] - 2:
+                    eff_w = max(10, int(col_widths[c_idx]) - 2)
+                    max_lines = max(max_lines, (len(s) + eff_w - 1) // eff_w)
+            if max_lines > 1:
+                body_ht = min(140, max(18, 14 * max_lines + 6))
+                ht = f' ht="{body_ht}" customHeight="1"'
+            else:
+                ht = ""
         parts.append(f'<row r="{r_idx}"{ht}>')
         for c_idx, raw_val in enumerate(row, start=1):
             ref = f"{col_name(c_idx)}{r_idx}"
@@ -110,7 +121,7 @@ def build_sheet_xml(rows: list[list[str]]) -> str:
                 style_id = 1
                 parts.append(f'<c r="{ref}" t="inlineStr" s="{style_id}"><is><t>{escape(val)}</t></is></c>')
             else:
-                style_id = 3 if (r_idx % 2 == 1) else 2
+                style_id = 2
                 if is_number(val):
                     parts.append(f'<c r="{ref}" s="{style_id}"><v>{escape(val)}</v></c>')
                 else:
@@ -212,23 +223,27 @@ def main() -> None:
     # Table S1: Public Datasets Overview
     s1_rows = [
         ["Dataset_ID", "Database", "Species", "Tissue_or_Cell_Type", "Assay_Type", "Groups_and_Sample_Size", "Reference_Genome", "Biological_Role_in_Study", "Source_URL"],
-        ["GSE289574", "NCBI GEO", "Homo sapiens", "Gastrocnemius skeletal muscle", "Total RNA-seq", "Control (n=10), IC (n=10), IC-post revascularization (n=10; 10 paired follow-up samples from the same IC patients), CLI (n=10)", "GRCh38 / Ensembl", "Clinical PAD/CLI microvascular impairment; KLF2/KLF4 elevation and VEGFA suppression", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE289574"],
+        ["GSE289574", "NCBI GEO", "Homo sapiens", "Gastrocnemius skeletal muscle", "Total RNA-seq", "30 independent individuals (Control n=10, IC n=10, CLI n=10) + 10 paired IC-post follow-up samples (total 40 samples)", "GRCh38 / Ensembl", "Clinical PAD/CLI microvascular impairment; KLF2/KLF4 elevation and VEGFA suppression", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE289574"],
         ["GSE324978", "NCBI GEO", "Rattus norvegicus", "Gastrocnemius & soleus skeletal muscle", "Poly(A) RNA-seq", "Sham Gastro (n=5), PAD Gastro (n=5), Sham Soleus (n=5), PAD Soleus (n=5)", "Rat Ref / Ensembl", "Cross-species rat hindlimb ischemia validation of Klf2/Klf4 upregulation", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE324978"],
         ["GSE287118", "NCBI GEO", "Homo sapiens", "Calf skeletal muscle", "Bulk RNA-seq (TPM)", "Control (n=24), PAD (n=32), PAD+CKD (n=14), CKD (n=16); total n=86", "GRCh38 / Ensembl", "Independent large-cohort validation of KLF2-KLF4 co-expression correlation", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE287118"],
         ["GSE266589", "NCBI GEO", "Homo sapiens", "Human umbilical vein endothelial cells (HUVECs)", "Bulk RNA-seq", "Ad-GFP Control (n=3), Ad-SRSF1 Pro-angiogenic (n=3)", "GRCh38 / HGNC", "Pro-angiogenic endothelial activation repressing KLF2/KLF4 and elevating ATF3/ANGPT2/ANGPT1", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE266589"],
         ["GSE152897", "NCBI GEO", "Homo sapiens", "Human pulmonary artery endothelial cells (PAECs)", "Bulk RNA-seq under LSS", "LSS + siControl (n=3), LSS + siKLF2/4 double knockdown (n=3)", "GRCh37 / Ensembl", "Loss-of-function perturbation linking KLF2/4 depletion to ANGPT2, DLL4, and sprouting angiogenesis gene programs", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE152897"],
         ["GSE152889", "NCBI GEO", "Homo sapiens", "Human PAECs (siKLF2/4 vs siControl)", "ATAC-seq", "Union accessible chromatin peaks across siControl & siKLF2/4 (n=6)", "GRCh37 / hg19", "Accessible chromatin peaks across gene body ±25 kb at VEGFA, NOS3, CD34, DLL4, NOTCH1, and ANGPT2 loci", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE152889"],
-        ["GSE199832", "NCBI GEO", "Homo sapiens", "Human PAECs (siKLF2/4 vs siControl)", "H3K27ac HiChIP", "siControl (n=2), siKLF2/4 (n=2) differential enhancer-promoter loops", "GRCh37 / hg19", "3D enhancer-promoter chromatin looping remodeling across gene body ±100 kb at VEGFA, CD34, DLL4, and NOTCH1 loci", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE199832"],
+        ["GSE199832", "NCBI GEO", "Homo sapiens", "Human PAECs (siKLF2/4 vs siControl)", "H3K27ac HiChIP", "siControl (n=2), siKLF2/4 (n=2) pre-called differential H3K27ac chromatin loops", "GRCh37 / hg19", "3D H3K27ac-associated chromatin looping remodeling across gene body ±100 kb at VEGFA, CD34, DLL4, and NOTCH1 loci", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE199832"],
         ["GSE195926", "NCBI GEO", "Mus musculus", "Primary heart and lung endothelial cells", "KLF2-FLAG & KLF4-FLAG ChIP-seq", "Heart & Lung K2-FLAG and K4-FLAG ChIP-seq narrowPeaks", "GRCm38 / mm10", "In vivo endothelial chromatin occupancy of KLF2 and KLF4 across gene body ±50 kb near Vegfa, Cd34, Dll4, and Notch1", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE195926"],
-        ["MA1515.2 / MA0039.5", "JASPAR 2024 CORE & Ensembl REST", "Homo sapiens & Rattus norvegicus", "Target gene promoters (-2000 to +200 bp)", "TFBS PWM Scanning", "KLF2 (MA1515.2) & KLF4 (MA0039.5) on VEGFA/Vegfa, NOS3/Nos3, CD34/Cd34", "hg38 & mRatBN7.2 (rn7)", "Putative cross-species KLF2/KLF4 promoter binding motifs across human and rat orthologs", "https://jaspar.elixir.no/matrix/MA1515.2/"],
+        ["MA1515.2 / MA0039.5", "JASPAR 2024 CORE & Ensembl REST", "Homo sapiens & Rattus norvegicus", "Target gene promoters (-2000 to +200 bp)", "TFBS PWM Scanning + Shuffled Null", "KLF2 (MA1515.2) & KLF4 (MA0039.5) on VEGFA/Vegfa, NOS3/Nos3, CD34/Cd34 (1,000 mononucleotide shuffles & 1,000 first-order Markov dinucleotide/CpG-approximating nulls)", "GRCh38/hg38 & GRCr8", "Putative cross-species KLF2/KLF4 promoter binding motifs with 1,000-permutation mononucleotide and first-order Markov dinucleotide/CpG-approximating null enrichment tests", "https://jaspar.elixir.no/matrix/MA1515.2/"],
     ]
     write_xlsx(os.path.join(SUPP_DIR, "Table_S1_Public_Datasets_Overview.xlsx"), [("Datasets_Summary", s1_rows)], "Table_S1")
 
     # Table S2: Ischemic Tissue DEGs & Enrichment
     s2_sheets = [
-        ("GSE289574_4Group_Stats", read_tsv_filtered("GSE289574_target_group_stats.tsv")),
+        ("GSE289574_Target_Group_Stats", read_tsv_filtered("GSE289574_target_group_stats.tsv")),
         ("GSE289574_CLI_vs_Ctrl_DEGs", read_tsv_filtered(
             "GSE289574_CLI_vs_Control_limma.tsv",
+            lambda r: (is_number(r.get("P.Value")) and float(r["P.Value"]) < 0.05) or r.get("symbol", "").upper() in targets_upper
+        )),
+        ("GSE289574_Mixed_CLI_vs_IC", read_tsv_filtered(
+            "GSE289574_limma_mixed_CLI_vs_IC.tsv",
             lambda r: (is_number(r.get("P.Value")) and float(r["P.Value"]) < 0.05) or r.get("symbol", "").upper() in targets_upper
         )),
         ("GSE289574_GSEA_GOBP", read_tsv_filtered(
@@ -241,10 +256,13 @@ def main() -> None:
         )),
         ("GSE324978_Rat_PAD_Stats", read_tsv_filtered("GSE324978_rat_limb_ischemia_stats.tsv")),
         ("Core_Gene_Correlations", read_tsv_filtered("core_gene_correlations_tissue.tsv")),
+        ("Partial_Gene_Correlations", read_tsv_filtered("core_gene_partial_correlations.tsv")),
+        ("Subgroup_Gene_Correlations", read_tsv_filtered("core_gene_subgroup_correlations.tsv")),
     ]
     write_xlsx(os.path.join(SUPP_DIR, "Table_S2_Ischemic_Tissue_DEGs_Enrichment.xlsx"), s2_sheets, "Table_S2")
 
     # Table S3: EC KLF2/KLF4 DEGs & Enrichment
+# Fix #14: ensure GO:0016525 is included in Table S3
     s3_sheets = [
         ("GSE266589_DESeq2_DEGs", read_tsv_filtered(
             "GSE266589_DESeq2_results.tsv",
@@ -260,14 +278,15 @@ def main() -> None:
         )),
         ("GSE152897_GSEA_GOBP", read_tsv_filtered(
             "GSE152897_siKLF_GSEA_GOBP.tsv",
-            lambda r: is_number(r.get("padj")) and float(r["padj"]) < 0.05
+            lambda r: (is_number(r.get("padj")) and float(r["padj"]) < 0.05) or r.get("GO_ID") == "GO:0016525"
         )),
     ]
     write_xlsx(os.path.join(SUPP_DIR, "Table_S3_EC_KLF2_KLF4_DEGs_GSEA.xlsx"), s3_sheets, "Table_S3")
 
     # Table S4: Chromatin & JASPAR Motifs
     s4_sheets = [
-        ("JASPAR_Promoters_Hg38_Rn7", read_tsv_filtered("JASPAR_promoter_binding_sites.tsv")),
+        ("JASPAR_Shuffled_Null_Test", read_tsv_filtered("JASPAR_promoter_shuffled_null.tsv")),
+        ("JASPAR_Promoters_Hg38_GRCr8", read_tsv_filtered("JASPAR_promoter_binding_sites.tsv")),
         ("GSE152889_ATAC_Peaks_hg19", read_tsv_filtered("chromatin_ATAC_peaks_hg19.tsv")),
         ("GSE199832_HiChIP_Loops_hg19", read_tsv_filtered("chromatin_HiChIP_loops_hg19.tsv")),
         ("GSE195926_ChIP_Peaks_mm10", read_tsv_filtered("chromatin_ChIP_peaks_mm10.tsv")),

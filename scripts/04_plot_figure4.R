@@ -184,24 +184,26 @@ brk_list <- list()
 for (i in seq_len(nrow(st_4b))) {
   g <- st_4b$gene[i]
   yr <- yranges[yranges$gene == g, ]
-  # CLI vs Control (x=1 to x=4) and CLI vs IC (x=2 to x=4)
-  if (st_4b$p_CLI_vs_Ctrl[i] < 0.05) {
+  p_cc <- if ("p_CLI_vs_Ctrl_BH7" %in% names(st_4b)) st_4b$p_CLI_vs_Ctrl_BH7[i] else st_4b$p_CLI_vs_Ctrl[i]
+  p_ci <- if ("p_CLI_vs_IC_BH7"   %in% names(st_4b)) st_4b$p_CLI_vs_IC_BH7[i]   else st_4b$p_CLI_vs_IC[i]
+  # CLI vs Control (x=1 to x=4) and CLI vs IC (x=2 to x=4) under BH7 multiplicity correction
+  if (p_cc < 0.05) {
     brk_list[[length(brk_list) + 1]] <- data.frame(
       gene = g, x1 = 1, x2 = 4,
       y = yr$ymax + 0.14 * yr$span,
       y_drop = yr$ymax + 0.14 * yr$span - 0.045 * yr$span,
       y_txt  = yr$ymax + 0.14 * yr$span + 0.015 * yr$span,
-      label = p_to_star(st_4b$p_CLI_vs_Ctrl[i])
+      label = p_to_star(p_cc)
     )
   }
-  if (st_4b$p_CLI_vs_IC[i] < 0.05) {
-    y_off <- ifelse(st_4b$p_CLI_vs_Ctrl[i] < 0.05, 0.34 * yr$span, 0.14 * yr$span)
+  if (p_ci < 0.05) {
+    y_off <- ifelse(p_cc < 0.05, 0.34 * yr$span, 0.14 * yr$span)
     brk_list[[length(brk_list) + 1]] <- data.frame(
       gene = g, x1 = 2, x2 = 4,
       y = yr$ymax + y_off,
       y_drop = yr$ymax + y_off - 0.045 * yr$span,
       y_txt  = yr$ymax + y_off + 0.015 * yr$span,
-      label = p_to_star(st_4b$p_CLI_vs_IC[i])
+      label = p_to_star(p_ci)
     )
   }
 }
@@ -211,23 +213,27 @@ brk_df$gene <- factor(brk_df$gene, levels = genes_4b)
 # Invisible y-expansion layer so brackets & KW label never collide
 pad_df <- yranges %>%
   mutate(group = factor("Control", levels = c("Control", "IC", "IC-post", "CLI")),
-         log_expr = ymax + 0.66 * span)
+         log_expr = ymax + 0.72 * span)
 
 fmt_kw_expr <- function(p) {
   vapply(p, function(pv) {
     if (pv < 0.001) {
       sc <- strsplit(formatC(pv, format = "e", digits = 1), "e")[[1]]
-      sprintf("KW~italic(p)==\"%s\"%%*%%10^%d", sc[1], as.integer(sc[2]))
+      sprintf("\"3-grp\"~KW~italic(p)[adj]==\"%s\"%%*%%10^%d", sc[1], as.integer(sc[2]))
+    } else if (pv < 0.01) {
+      sprintf("\"3-grp\"~KW~italic(p)[adj]==\"%.4f\"", pv)
     } else {
-      sprintf("KW~italic(p)==\"%.3f\"", pv)
+      sprintf("\"3-grp\"~KW~italic(p)[adj]==\"%.3f\"", pv)
     }
   }, character(1))
 }
 
+kw_p_col <- if ("kruskal_3grp_padj_BH7" %in% names(st_4b)) st_4b$kruskal_3grp_padj_BH7 else if ("kruskal_3grp_p" %in% names(st_4b)) st_4b$kruskal_3grp_p else st_4b$kruskal_p
 kw_df <- st_4b %>%
+  mutate(kw_p_use = kw_p_col) %>%
   left_join(yranges, by = "gene") %>%
-  mutate(label = fmt_kw_expr(kruskal_p),
-         x = 0.55, y = ymax + 0.56 * span)
+  mutate(label = fmt_kw_expr(kw_p_use),
+         x = 0.52, y = ymax + 0.62 * span)
 
 p4B <- ggplot(expr_4b, aes(x = group, y = log_expr, color = group, fill = group)) +
   geom_blank(data = pad_df) +
@@ -239,20 +245,23 @@ p4B <- ggplot(expr_4b, aes(x = group, y = log_expr, color = group, fill = group)
   geom_text(data = brk_df, aes(x = (x1 + x2) / 2, y = y_txt, label = label),
             inherit.aes = FALSE, family = "TNR", fontface = "bold", size = 2.5, vjust = 0) +
   geom_text(data = kw_df, aes(x = x, y = y, label = label), parse = TRUE,
-            inherit.aes = FALSE, family = "TNR", size = 1.95, hjust = 0, color = "#444444") +
+            inherit.aes = FALSE, family = "TNR", size = 1.90, hjust = 0, color = "#444444") +
   facet_wrap(~gene, scales = "free_y", ncol = 3) +
+  scale_x_discrete(labels = c("Control" = "Control", "IC" = "IC", "IC-post" = "IC-post\u2020", "CLI" = "CLI")) +
   scale_color_manual(values = pal_4grp) +
   scale_fill_manual(values = fill_4grp) +
   labs(
     title = NULL,
     x = NULL,
-    y = expression(bold(log[2]*"(Normalized Counts + 1)"))
+    y = expression(bold(log[2]*"(Normalized Counts + 1)")),
+    caption = expression("\u2020Paired follow-up of IC; BH7-adjusted 3-grp KW & pairwise Wilcoxon ("*italic(n)*" = 30).")
   ) +
   theme_sci() +
   theme(
     legend.position = "none",
     strip.text = element_text(face = "bold.italic"),
-    axis.text.x = element_text(angle = 32, hjust = 1, size = 6.5)
+    axis.text.x = element_text(angle = 32, hjust = 1, size = 6.5),
+    plot.caption = element_text(family = "TNR", size = 6.0, hjust = 0, color = "#555555", margin = margin(t = 2))
   )
 
 # ==============================================================================
@@ -268,7 +277,9 @@ calc_gsea_curve <- function(stats_vec, gene_set, pathway_label) {
   dn <- rep(1 / Nm, N); dn[hits] <- 0
   rs <- cumsum(up - dn)
   idx_pts <- sort(unique(c(0, hits - 1, hits, N)))
-  vals <- ifelse(idx_pts == 0, 0, rs[idx_pts])
+  idx_pos <- idx_pts[idx_pts > 0]
+  vals <- c(0, rs[idx_pos])
+  stopifnot(length(vals) == length(idx_pts), abs(tail(vals, 1)) < 1e-8)
   list(
     curve = data.frame(rank = idx_pts, es = vals, pathway = pathway_label),
     ticks = data.frame(rank = hits, pathway = pathway_label)
@@ -356,7 +367,7 @@ p4C <- p4C_top / p4C_bot + plot_layout(heights = c(3.2, 1))
 sel_ora_ids <- c(
   "GO:0001525", "GO:0043542", "GO:0035924", "GO:0038084",
   "GO:0060055", "GO:0006809", "GO:0010595", "GO:0002040",
-  "GO:0061042", "R-HSA-9860931"
+  "R-HSA-9860931"
 )
 ora_sub <- res_tissue$ora_cli %>%
   filter(ID %in% sel_ora_ids) %>%
@@ -374,6 +385,7 @@ ora_sub <- res_tissue$ora_cli %>%
   ) %>%
   arrange(neglog10padj) %>%
   mutate(clean_term = factor(clean_term, levels = clean_term))
+stopifnot(nrow(ora_sub) == length(sel_ora_ids))
 
 p4D <- ggplot(ora_sub, aes(x = neglog10padj, y = clean_term)) +
   geom_segment(aes(x = 0, xend = neglog10padj, y = clean_term, yend = clean_term),
@@ -458,11 +470,11 @@ p4E <- ggplot(rat_df, aes(x = tissue_lbl, y = fpkm, fill = group, color = group)
   )
 
 # ==============================================================================
-# Panel 4F: Spearman Correlation Heatmap (GSE289574) + KLF2/KLF4 Co-expression
+# Panel 4F: Spearman Correlation Heatmap (GSE289574 indep n=30) + Co-expression
 # ==============================================================================
 genes_cor <- c("KLF2", "KLF4", "VEGFA", "NOS3", "CD34", "PECAM1", "DLL4")
 cm <- res_tissue$cor_mat_289[genes_cor, genes_cor]
-pm <- res_tissue$pval_mat_289[genes_cor, genes_cor]
+pm <- if (!is.null(res_tissue$padj_mat_289)) res_tissue$padj_mat_289[genes_cor, genes_cor] else res_tissue$pval_mat_289[genes_cor, genes_cor]
 
 tri_rows <- list()
 for (r_idx in 2:length(genes_cor)) {
@@ -515,21 +527,31 @@ p4F_heat <- ggplot(tri_df, aes(x = col_gene, y = row_gene, fill = rho)) +
   )
 
 cohort_lvls <- c(
-  "bold('GSE289574 (')*bolditalic(n)*bold(' = 40)')",
+  "bold('GSE289574 (')*bolditalic(n)*bold(' = 30)')",
   "bold('GSE287118 (')*bolditalic(n)*bold(' = 86)')"
 )
 sc_289 <- res_tissue$sample_expr_289 %>%
+  filter(group %in% c("Control", "IC", "CLI")) %>%
   transmute(Cohort = cohort_lvls[1], x = log2(KLF2 + 1), y = log2(KLF4 + 1))
 sc_287 <- res_tissue$sample_expr_287 %>%
   transmute(Cohort = cohort_lvls[2], x = log2(KLF2 + 1), y = log2(KLF4 + 1))
 sc_both <- bind_rows(sc_289, sc_287) %>%
   mutate(Cohort = factor(Cohort, levels = cohort_lvls))
 
+fmt_cor_lbl <- function(rho_v, p_v) {
+  sc <- strsplit(formatC(p_v, format = "e", digits = 2), "e")[[1]]
+  sprintf("bolditalic('\u03c1')==bold('%.3f,')~~bolditalic(p)==bold('%s')%%*%%bold('10')^bold(%d)",
+          rho_v, sc[1], as.integer(sc[2]))
+}
+row_289 <- res_tissue$cor_all %>% filter(grepl("GSE289574", dataset), gene1 == "KLF2", gene2 == "KLF4")
+row_287 <- res_tissue$cor_all %>% filter(dataset == "GSE287118", gene1 == "KLF2", gene2 == "KLF4")
+stopifnot(nrow(row_289) == 1L, nrow(row_287) == 1L)
+
 cor_lbls <- data.frame(
   Cohort = factor(cohort_lvls, levels = cohort_lvls),
   lbl = c(
-    "bolditalic('\u03c1')==bold('0.713,')~~bolditalic(p)==bold('7.95')%*%bold('10')^bold(-7)",
-    "bolditalic('\u03c1')==bold('0.614,')~~bolditalic(p)<bold('1')%*%bold('10')^bold(-9)"
+    fmt_cor_lbl(row_289$spearman_rho[1], row_289$p_value[1]),
+    fmt_cor_lbl(row_287$spearman_rho[1], row_287$p_value[1])
   )
 )
 

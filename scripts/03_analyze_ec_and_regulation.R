@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # Stage 3 Step 3: Analyze Endothelial Transcriptomes (GSE266589, GSE152897),
 # Chromatin Accessibility / HiChIP Loops / ChIP-seq Peaks (GSE152889, GSE199832, GSE195926),
-# and Cross-Species JASPAR Promoter Binding (hg38 & rn7).
+# and Cross-Species JASPAR Promoter Binding (hg38 & GRCr8).
 
 suppressPackageStartupMessages({
   library(data.table)
@@ -238,7 +238,7 @@ for (nm in names(chip_files)) {
 chip_hits_df <- bind_rows(chip_hits)
 fwrite(chip_hits_df, file.path(proc_dir, "chromatin_ChIP_peaks_mm10.tsv"), sep = "\t")
 
-cat("\n=== [4/4] Running Cross-Species JASPAR Promoter Scanning (hg38 & rn7) ===\n")
+cat("\n=== [4/4] Running Cross-Species JASPAR Promoter Scanning (hg38 & GRCr8) ===\n")
 j2 <- fromJSON(file.path(raw_dir, "JASPAR_MA1515.2_KLF2.json"))
 j4 <- fromJSON(file.path(raw_dir, "JASPAR_MA0039.5_KLF4.json"))
 
@@ -306,7 +306,7 @@ p4 <- build_pwm(j4$pfm, "KLF4", "MA0039.5")
 ic_all <- bind_rows(p2$ic_long, p4$ic_long)
 fwrite(ic_all, file.path(proc_dir, "JASPAR_motif_IC_tables.tsv"), sep = "\t")
 
-fa_path <- file.path(raw_dir, "promoters_hg38_rn7.fa")
+fa_path <- file.path(raw_dir, "promoters_hg38_grcr8.fa")
 jaspar_sites <- bind_rows(
   scan_promoters(fa_path, p2$pwm, "KLF2", "MA1515.2", 0.85),
   scan_promoters(fa_path, p4$pwm, "KLF4", "MA0039.5", 0.85)
@@ -318,6 +318,119 @@ print(
     group_by(TF, species, gene) %>%
     summarise(n_85 = n(), n_90 = sum(high_conf), max_rel_score = max(rel_score), .groups = "drop")
 )
+
+# R3: 1,000-permutation mononucleotide GC-preserving & 1st-order Markov dinucleotide/CpG-approximating null tests
+shuffled_null_promoters <- function(fa_path, p2_pwm, p4_pwm, sites_df, n_perm = 1000L, seed = 42L,
+                                    target_genes_upper = c("VEGFA", "NOS3", "CD34")) {
+  set.seed(seed)
+  seqs <- readDNAStringSet(fa_path)
+  pwm_list <- list(KLF2 = p2_pwm, KLF4 = p4_pwm)
+  count_hits <- function(dna_str, pwm, rc, min_raw) {
+    length(matchPWM(pwm, dna_str, min.score = min_raw)) +
+      length(matchPWM(rc, dna_str, min.score = min_raw))
+  }
+  gen_markov <- function(chars) {
+    n <- length(chars)
+    bases <- c("A", "C", "G", "T")
+    tab <- table(factor(chars[-n], bases), factor(chars[-1], bases))
+    probs <- sweep(tab + 0.5, 1, rowSums(tab + 0.5), "/")
+    cum_probs <- t(apply(probs, 1, cumsum))
+    out <- character(n)
+    out[1] <- sample(chars, 1)
+    u <- runif(n - 1L)
+    for (k in 2:n) {
+      out[k] <- bases[findInterval(u[k - 1L], cum_probs[out[k - 1L], ], rightmost.closed = TRUE) + 1L]
+    }
+    DNAString(paste0(out, collapse = ""))
+  }
+  rows <- list()
+  for (i in seq_along(seqs)) {
+    parts <- strsplit(names(seqs)[i], "|", fixed = TRUE)[[1]]
+    sp_latin <- parts[1]; sym <- parts[2]; build <- parts[3]
+    if (!(toupper(sym) %in% target_genes_upper)) next
+    sp_label <- ifelse(sp_latin == "homo_sapiens", "Human", "Rat")
+    dna <- seqs[[i]]
+    chars <- strsplit(as.character(dna), "")[[1]]
+    len_bp <- length(chars)
+    gc_pct <- round(mean(chars %in% c("G", "C")) * 100, 2)
+    obs_cpg <- countPattern("CG", dna)
+    shufs <- lapply(seq_len(n_perm), function(b) DNAString(paste0(sample(chars), collapse = "")))
+    dinucs <- lapply(seq_len(n_perm), function(b) gen_markov(chars))
+    mono_cpg  <- round(mean(vapply(shufs, function(x) countPattern("CG", x), integer(1))), 2)
+    dinuc_cpg <- round(mean(vapply(dinucs, function(x) countPattern("CG", x), integer(1))), 2)
+    stopifnot(abs(dinuc_cpg - obs_cpg) <= 4)
+    for (tf in names(pwm_list)) {
+      pwm <- pwm_list[[tf]]
+      rc  <- reverseComplement(pwm)
+      cmin <- sum(apply(pwm, 2, min))
+      cmax <- sum(apply(pwm, 2, max))
+      m85 <- cmin + 0.85 * (cmax - cmin)
+      m90 <- cmin + 0.90 * (cmax - cmin)
+      obs85 <- count_hits(dna, pwm, rc, m85)
+      obs90 <- count_hits(dna, pwm, rc, m90)
+      s85 <- vapply(shufs, count_hits, integer(1), pwm = pwm, rc = rc, min_raw = m85)
+      s90 <- vapply(shufs, count_hits, integer(1), pwm = pwm, rc = rc, min_raw = m90)
+      d85 <- vapply(dinucs, count_hits, integer(1), pwm = pwm, rc = rc, min_raw = m85)
+      d90 <- vapply(dinucs, count_hits, integer(1), pwm = pwm, rc = rc, min_raw = m90)
+      sub_sites <- sites_df[sites_df$TF == tf & sites_df$species == sp_label & sites_df$gene == sym, ]
+      stopifnot(obs85 == nrow(sub_sites), obs90 == sum(sub_sites$high_conf))
+      rows[[length(rows) + 1]] <- data.frame(
+        TF = tf,
+        matrix_id = ifelse(tf == "KLF2", "MA1515.2", "MA0039.5"),
+        species = sp_label,
+        genome_build = build,
+        gene = sym,
+        promoter_len_bp = len_bp,
+        gc_pct = gc_pct,
+        obs_cpg = obs_cpg,
+        mono_mean_cpg = mono_cpg,
+        dinuc_mean_cpg = dinuc_cpg,
+        obs_n85 = obs85,
+        shuf_mean_n85 = round(mean(s85), 3),
+        shuf_sd_n85   = round(sd(s85), 3),
+        fold_enrich_85 = round(obs85 / max(mean(s85), 1e-6), 3),
+        emp_p_85 = (sum(s85 >= obs85) + 1) / (n_perm + 1),
+        dinuc_mean_n85 = round(mean(d85), 3),
+        dinuc_sd_n85   = round(sd(d85), 3),
+        dinuc_fold_85  = round(obs85 / max(mean(d85), 1e-6), 3),
+        dinuc_emp_p_85 = (sum(d85 >= obs85) + 1) / (n_perm + 1),
+        obs_n90 = obs90,
+        shuf_mean_n90 = round(mean(s90), 3),
+        shuf_sd_n90   = round(sd(s90), 3),
+        fold_enrich_90 = round(obs90 / max(mean(s90), 1e-6), 3),
+        emp_p_90 = (sum(s90 >= obs90) + 1) / (n_perm + 1),
+        dinuc_mean_n90 = round(mean(d90), 3),
+        dinuc_sd_n90   = round(sd(d90), 3),
+        dinuc_fold_90  = round(obs90 / max(mean(d90), 1e-6), 3),
+        dinuc_emp_p_90 = (sum(d90 >= obs90) + 1) / (n_perm + 1),
+        max_rel_score = max(sub_sites$rel_score),
+        n_perm = n_perm,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  df <- bind_rows(rows)
+  df$emp_padj_BH12_85       <- p.adjust(df$emp_p_85, method = "BH")
+  df$dinuc_emp_padj_BH12_85 <- p.adjust(df$dinuc_emp_p_85, method = "BH")
+  df$emp_padj_BH12_90       <- p.adjust(df$emp_p_90, method = "BH")
+  df$dinuc_emp_padj_BH12_90 <- p.adjust(df$dinuc_emp_p_90, method = "BH")
+  df <- df[, c(
+    "TF", "matrix_id", "species", "genome_build", "gene", "promoter_len_bp", "gc_pct",
+    "obs_cpg", "mono_mean_cpg", "dinuc_mean_cpg",
+    "obs_n85", "shuf_mean_n85", "shuf_sd_n85", "fold_enrich_85", "emp_p_85", "emp_padj_BH12_85",
+    "dinuc_mean_n85", "dinuc_sd_n85", "dinuc_fold_85", "dinuc_emp_p_85", "dinuc_emp_padj_BH12_85",
+    "obs_n90", "shuf_mean_n90", "shuf_sd_n90", "fold_enrich_90", "emp_p_90", "emp_padj_BH12_90",
+    "dinuc_mean_n90", "dinuc_sd_n90", "dinuc_fold_90", "dinuc_emp_p_90", "dinuc_emp_padj_BH12_90",
+    "max_rel_score", "n_perm"
+  )]
+  df[order(df$species, df$gene, df$TF), ]
+}
+
+cat("Running 1,000-permutation mononucleotide & 1st-order Markov dinucleotide/CpG-approximating null tests...\n")
+jaspar_shuffled_null <- shuffled_null_promoters(fa_path, p2$pwm, p4$pwm, jaspar_sites, n_perm = 1000L, seed = 42L)
+stopifnot(sum(jaspar_shuffled_null$obs_n85) == 313L, sum(jaspar_shuffled_null$obs_n90) == 112L)
+fwrite(jaspar_shuffled_null, file.path(proc_dir, "JASPAR_promoter_shuffled_null.tsv"), sep = "\t")
+print(jaspar_shuffled_null[, c("species", "gene", "TF", "obs_cpg", "dinuc_mean_cpg", "obs_n90", "dinuc_mean_n90", "dinuc_emp_p_90", "dinuc_emp_padj_BH12_90")])
 
 ec_reg_res <- list(
   res_266 = res_266,
@@ -335,7 +448,8 @@ ec_reg_res <- list(
   loop_hits = loop_hits_df,
   chip_hits = chip_hits_df,
   ic_all = ic_all,
-  jaspar_sites = jaspar_sites
+  jaspar_sites = jaspar_sites,
+  jaspar_shuffled_null = jaspar_shuffled_null
 )
 saveRDS(ec_reg_res, file.path(proc_dir, "stage3_ec_reg_results.rds"))
 cat("\n=== Step 03 completed successfully! ===\n")
