@@ -1,0 +1,15 @@
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Python / R cache
+__pycache__/
+*.pyc
+.Rhistory
+.RData
+.Rproj.user/
+
+# Large generated outputs (reproduced by running scripts/01-04)
+data/
+figures/
+supplementary_tables/
